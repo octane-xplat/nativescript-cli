@@ -31,6 +31,9 @@ module.exports = (framework, projectRequire) => {
   return () => {
     const strategy=framework.getFrameworkFlavor?.('octane')?.server;
     if(!strategy||adapted.has(strategy))return;
+    // A strategy declaring the capability owns suppression itself; no package
+    // resolution or handler wrapping applies to it.
+    if(strategy.suppressesUnchangedDeltas===true){adapted.add(strategy);return;}
     let metadata;
     try{metadata=JSON.parse(require('node:fs').readFileSync(projectRequire.resolve('@nativescript-community/vite-octane/package.json'),'utf8'));}
     catch{throw Object.assign(new Error(),{code:'unavailable'});}

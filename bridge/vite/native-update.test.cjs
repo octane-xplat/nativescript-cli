@@ -33,3 +33,12 @@ test('Octane removal deltas are retained and unqualified provider versions fail 
  const other=fixture(t,'0.2.2');other.register({...strategy});assert.throws(()=>other.configure(),error=>error.code==='unavailable');
  const missing=install({typescriptServerStrategy:{handleHotUpdate(){}},getFrameworkFlavor(){return {server:strategy};}}, {resolve(){throw Error('missing provider');}});assert.throws(()=>missing(),error=>error.code==='unavailable');
 });
+test('a strategy owning suppression is adopted without package resolution or wrapping',async t=>{
+ let resolved=0;
+ const strategy={flavor:'octane',deferDeltaBroadcast:true,suppressesUnchangedDeltas:true,async handleHotUpdate(){}};
+ const configure=install({typescriptServerStrategy:{handleHotUpdate(){}},getFrameworkFlavor(name){assert.equal(name,'octane');return {server:strategy};}},{resolve(){resolved++;throw Error('must not resolve');}});
+ configure();assert.equal(resolved,0);
+ const update=strategy.handleHotUpdate;
+ configure();configure();assert.equal(strategy.handleHotUpdate,update);assert.equal(resolved,0);
+ const state=graph();await strategy.handleHotUpdate({code:'x',imports:[]},{moduleGraph:state});
+});

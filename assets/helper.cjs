@@ -18937,6 +18937,10 @@ var require_native_update = __commonJS({
       return () => {
         const strategy2 = framework.getFrameworkFlavor?.("octane")?.server;
         if (!strategy2 || adapted.has(strategy2)) return;
+        if (strategy2.suppressesUnchangedDeltas === true) {
+          adapted.add(strategy2);
+          return;
+        }
         let metadata;
         try {
           metadata = JSON.parse(require("node:fs").readFileSync(projectRequire.resolve("@nativescript-community/vite-octane/package.json"), "utf8"));
