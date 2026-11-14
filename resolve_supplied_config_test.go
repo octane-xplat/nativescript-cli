@@ -133,6 +133,41 @@ func TestResolveSuppliedConfigProviderError(t *testing.T) {
 	}
 }
 
+// Root-level Swift package declarations have no config file to anchor to in
+// supplied mode: the first supplied source becomes their origin, and the
+// declaration is rejected outright when no sources exist.
+func TestResolveSuppliedConfigSPMPackagesOrigin(t *testing.T) {
+	root := suppliedProject(t)
+	source := filepath.Join(root, "app.config.json")
+	resolutionFile(t, root, "app.config.json", `{}`)
+	value := json.RawMessage(`{"id":"org.example.supplied","appPath":"app","appResourcesPath":"App_Resources","ios":{"SPMPackages":[{"name":"Example","repositoryURL":"https://github.com/example/example.git","version":"1.0.0","libs":["Example"]}]}}`)
+
+	client, _ := ns.New(ns.Options{ProjectConfig: func(ctx context.Context, dir string) (*ns.ProjectConfig, error) {
+		return &ns.ProjectConfig{Value: value, Sources: []string{source}}, nil
+	}})
+	p, err := client.Resolve(context.Background(), ns.ResolveRequest{ProjectDir: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var anchored bool
+	for _, c := range p.Contributions {
+		if c.Kind == "spm-remote" && c.Path == source {
+			anchored = true
+		}
+	}
+	if !anchored {
+		t.Fatalf("SPM declaration did not anchor to the first config source: %+v", p.Contributions)
+	}
+
+	without, _ := ns.New(ns.Options{ProjectConfig: func(ctx context.Context, dir string) (*ns.ProjectConfig, error) {
+		return &ns.ProjectConfig{Value: value}, nil
+	}})
+	p, err = without.Resolve(context.Background(), ns.ResolveRequest{ProjectDir: root})
+	if !errors.Is(err, ns.ErrInvalidInput) || !strings.Contains(err.Error(), "at least one config source") || p.Revision != "" {
+		t.Fatalf("sourceless SPM declaration was not rejected: %+v %v", p, err)
+	}
+}
+
 func TestResolveSuppliedConfigNilResultUsesDiscovery(t *testing.T) {
 	root := resolutionApp(t)
 	calls := 0
