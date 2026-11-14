@@ -16,7 +16,7 @@ type ProjectHook struct {
 }
 type Project struct {
 	Hooks         []ProjectHook
-	Config        ProjectConfig
+	Config        ResolvedConfig
 	Packages      []InstalledPackage
 	Dependencies  []InstalledDependency
 	Contributions []NativeContribution
@@ -49,8 +49,8 @@ type Device struct {
 	State        string
 }
 
-// ProjectConfig contains normalized absolute app/resource directories.
-type ProjectConfig struct {
+// ResolvedConfig contains normalized absolute app/resource directories.
+type ResolvedConfig struct {
 	AppPath          string
 	AppResourcesPath string
 	// BundlerConfigPath is the selected absolute Vite configuration file, if any.

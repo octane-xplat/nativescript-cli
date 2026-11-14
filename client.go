@@ -46,10 +46,25 @@ func New(options Options) (*Client, error) {
 			ota = extensions.OTAStartup{Host: jsbridge.Host{Payload: jsbridge.Payload{Files: files}, Environment: env}}
 		}
 		host := jsbridge.Host{Payload: jsbridge.Payload{Files: files}, Environment: env}
-		hookAdapter := &hooks.Adapter{Host: host, Resolver: resolver.Resolver{Host: host}}
+		hookAdapter := &hooks.Adapter{Host: host, Resolver: resolver.Resolver{Host: host, ProjectConfig: suppliedProjectConfig(options.ProjectConfig)}}
 		return workflow.Stages{Hooks: hookAdapter, OTA: ota, Extensions: options.Extensions, Devices: platformDevices{env: env}, Launcher: platformDevices{env: env}, Preparer: platformPreparer{android: androidprepare.Adapter{ResolveDependencies: options.OTAStartup, Environment: env}, ios: iosprepare.Adapter{Host: jsbridge.Host{Payload: jsbridge.Payload{Files: files}, Environment: env}}}, Bundler: bundle.Adapter{Host: jsbridge.Host{Payload: jsbridge.Payload{Files: files}, Environment: env}}, Resolver: hookAdapter}
 	}}
 	return &Client{options: options, engine: engine}, nil
+}
+
+// suppliedProjectConfig translates the public provider into the internal
+// resolver contract; internal packages never see the root facade types.
+func suppliedProjectConfig(provider func(context.Context, string) (*ProjectConfig, error)) func(context.Context, string) (*project.SuppliedConfig, error) {
+	if provider == nil {
+		return nil
+	}
+	return func(ctx context.Context, dir string) (*project.SuppliedConfig, error) {
+		c, err := provider(ctx, dir)
+		if err != nil || c == nil {
+			return nil, err
+		}
+		return &project.SuppliedConfig{Value: c.Value, Sources: c.Sources}, nil
+	}
 }
 func operationError(op string, err error) error {
 	if err == nil {
@@ -196,7 +211,7 @@ func (c *Client) Resolve(ctx context.Context, r ResolveRequest) (Project, error)
 		return Project{}, operationError("resolve", err)
 	}
 	result := Project{Directory: p.Directory, Revision: p.Revision, ApplicationID: p.ApplicationID,
-		Config: ProjectConfig{AppPath: p.Config.AppPath, AppResourcesPath: p.Config.AppResourcesPath, BundlerConfigPath: p.Config.BundlerConfigPath, PackageManager: p.Config.PackageManager, Android: AndroidRuntimeConfig(p.Config.Android), VisionOS: visionOSDeclaration(p.Config.VisionOS), TVOS: tvOSDeclaration(p.Config.TVOS)}}
+		Config: ResolvedConfig{AppPath: p.Config.AppPath, AppResourcesPath: p.Config.AppResourcesPath, BundlerConfigPath: p.Config.BundlerConfigPath, PackageManager: p.Config.PackageManager, Android: AndroidRuntimeConfig(p.Config.Android), VisionOS: visionOSDeclaration(p.Config.VisionOS), TVOS: tvOSDeclaration(p.Config.TVOS)}}
 	for _, h := range p.Hooks {
 		result.Hooks = append(result.Hooks, ProjectHook{Name: h.Name, Script: h.Script, Digest: h.Digest})
 	}
@@ -351,7 +366,7 @@ func (c *Client) Run(ctx context.Context, r RunRequest) (*Session, error) {
 		// Artifact-only consumers can omit source/config entirely. A project
 		// with hook inputs must still resolve registrations before installing.
 		if s.Hooks != nil {
-			hasConfig := false
+			hasConfig := c.options.ProjectConfig != nil
 			for _, name := range []string{"hooks", "nativescript.config.ts", "nativescript.config.js", "nativescript.config.cjs", "nativescript.config.mjs", "nativescript.config.json"} {
 				if _, e := os.Stat(filepath.Join(r.Build.ProjectDir, name)); e == nil {
 					hasConfig = true

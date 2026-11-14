@@ -21,7 +21,7 @@ function object(value, label) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail('invalid_input', `${label} must be an object`);
   return value;
 }
-async function resolve({ projectDir }) {
+async function resolve({ projectDir, config: supplied, configSources = [] }) {
   if (!path.isAbsolute(projectDir || '')) fail('invalid_input', 'Project directory must be absolute');
   const sources = new Map(), packages = new Map(), edges = [], contributions = [], nativeSourceGroups = [];
   function read(file) {
@@ -120,7 +120,9 @@ async function resolve({ projectDir }) {
     if(cfg.ios?.SPMPackages!==undefined){
       let declared;
       try{declared=swiftPackages.parse(cfg.ios.SPMPackages);}catch(e){fail(e.code==='unavailable'?'unavailable':'invalid_input','SPMPackages require named local paths or HTTPS repositories with supported requirements and library products');}
-      const origin=configNames.map(name=>path.join(dir,name)).find(fs.existsSync);
+      const origin=dir===root&&supplied!==undefined
+        ?(configSources.length?configSources[0]:fail('invalid_input','A supplied config declaring SPMPackages requires at least one config source'))
+        :configNames.map(name=>path.join(dir,name)).find(fs.existsSync);
       for(const spm of declared){
         let manifest=origin;
         if(spm.path){try{manifest=swiftPackages.local(root,spm,read,dir);}catch(e){fail(e.code==='unavailable'?'unavailable':'invalid_input','Local Swift packages require an existing ordinary Package.swift and supported source tree at the app-relative path');}}
@@ -232,7 +234,15 @@ async function resolve({ projectDir }) {
   // Upstream walks production dependencies breadth-first from each package's
   // authored `dependencies` order; remember that declared order per directory.
   const declared = new Map([[root, Object.keys(app.dependencies || {})]]);
-  const cfg = await config(root, true);
+  let cfg;
+  if (supplied !== undefined) {
+    cfg = object(supplied, 'NativeScript config');
+    if (!Array.isArray(configSources) || !configSources.every(file => typeof file === 'string' && path.isAbsolute(file))) fail('invalid_input', 'Supplied config sources must be absolute file paths');
+    if (configNames.some(name => fs.existsSync(path.join(root, name)))) fail('invalid_input', "Remove the project-root NativeScript config file; this project's configuration is supplied by the caller");
+    for (const file of configSources) read(file);
+  } else {
+    cfg = await config(root, true);
+  }
   if (typeof cfg.id !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(cfg.id)) fail('invalid_input', 'Config id must be a dotted application identifier');
   // The OTA handoff must preserve every evaluated value; JSON omission is not
   // a supported normalization for canonical fingerprint inputs.

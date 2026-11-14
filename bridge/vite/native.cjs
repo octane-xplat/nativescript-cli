@@ -14,7 +14,8 @@ module.exports = async function native(p, emit) {
       ![p.projectDir,p.appPath,p.directory,p.cacheDirectory,p.entry].every(path.isAbsolute) ||
       development && (!Number.isInteger(p.port) || p.port < 1 || p.port > 65535) ||
       !Array.isArray(p.nativeInputs??[]) || !(p.nativeInputs??[]).every(path.isAbsolute) || !Array.isArray(p.nativeSources) ||
-      !Array.isArray(p.inactiveNativeRoots??[]) || !(p.inactiveNativeRoots??[]).every(path.isAbsolute)) throw fail('invalid_input');
+      !Array.isArray(p.inactiveNativeRoots??[]) || !(p.inactiveNativeRoots??[]).every(path.isAbsolute) ||
+      p.nsConfigName!==undefined&&(typeof p.nsConfigName!=='string'||!path.isAbsolute(p.nsConfigName))) throw fail('invalid_input');
   const req = createRequire(path.join(p.projectDir,'package.json'));
   const sourceGroups=p.nativeSourceGroups??[];
   if(!Array.isArray(sourceGroups)||!sourceGroups.every(g=>g&&typeof g.name==='string'&&path.isAbsolute(g.path||'')&&path.isAbsolute(g.root||'')&&Array.isArray(g.files)&&g.files.every(path.isAbsolute)))throw fail('invalid_input');
@@ -29,6 +30,7 @@ module.exports = async function native(p, emit) {
   process.env.NS_HMR_HOST = p.hmrHost || '127.0.0.1';
   process.env.NS_HTTPS = 'false';
   process.env.NATIVESCRIPT_BUNDLER_ENV = JSON.stringify({[p.platform]:true,hmr:development,production:p.configuration==='release'});
+  if(p.nsConfigName)process.env.NATIVESCRIPT_CONFIG_NAME=p.nsConfigName;
   if(p.configuration==='release')delete process.env.DEBUG;
   process.argv.push('--',`--env.${p.platform}`,...(development?['--env.hmr']:[]));
   let aliases;

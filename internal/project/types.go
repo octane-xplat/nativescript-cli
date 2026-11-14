@@ -23,16 +23,19 @@ type Hook struct {
 }
 
 type Resolved struct {
-	Hooks              []Hook
-	Config             Config
-	Packages           []Package
-	Dependencies       []Dependency
-	DependencyOrder    []string
-	Contributions      []Contribution
-	Sources            []Source
-	Directory          string
-	Revision           string
-	ApplicationID      string
+	Hooks           []Hook
+	Config          Config
+	Packages        []Package
+	Dependencies    []Dependency
+	DependencyOrder []string
+	Contributions   []Contribution
+	Sources         []Source
+	Directory       string
+	Revision        string
+	ApplicationID   string
+	// ConfigSupplied records that Config.NativeConfig came from the embedding
+	// caller rather than a project-root config file.
+	ConfigSupplied     bool
 	SourceRevision     string
 	ExtensionNative    []ExtensionNativeInput
 	NativeSourceGroups []NativeSourceGroup

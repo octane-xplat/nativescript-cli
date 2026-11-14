@@ -19216,7 +19216,7 @@ var require_native = __commonJS({
     var fail = (code) => Object.assign(new Error(), { code });
     module2.exports = async function native(p, emit) {
       const development = p.mode === "native";
-      if (!["native", "native-bundle"].includes(p.mode) || !["ios", "android"].includes(p.platform) || !["debug", "release"].includes(p.configuration) || development && p.configuration !== "debug" || ![p.projectDir, p.appPath, p.directory, p.cacheDirectory, p.entry].every(path2.isAbsolute) || development && (!Number.isInteger(p.port) || p.port < 1 || p.port > 65535) || !Array.isArray(p.nativeInputs ?? []) || !(p.nativeInputs ?? []).every(path2.isAbsolute) || !Array.isArray(p.nativeSources) || !Array.isArray(p.inactiveNativeRoots ?? []) || !(p.inactiveNativeRoots ?? []).every(path2.isAbsolute)) throw fail("invalid_input");
+      if (!["native", "native-bundle"].includes(p.mode) || !["ios", "android"].includes(p.platform) || !["debug", "release"].includes(p.configuration) || development && p.configuration !== "debug" || ![p.projectDir, p.appPath, p.directory, p.cacheDirectory, p.entry].every(path2.isAbsolute) || development && (!Number.isInteger(p.port) || p.port < 1 || p.port > 65535) || !Array.isArray(p.nativeInputs ?? []) || !(p.nativeInputs ?? []).every(path2.isAbsolute) || !Array.isArray(p.nativeSources) || !Array.isArray(p.inactiveNativeRoots ?? []) || !(p.inactiveNativeRoots ?? []).every(path2.isAbsolute) || p.nsConfigName !== void 0 && (typeof p.nsConfigName !== "string" || !path2.isAbsolute(p.nsConfigName))) throw fail("invalid_input");
       const req = createRequire2(path2.join(p.projectDir, "package.json"));
       const sourceGroups = p.nativeSourceGroups ?? [];
       if (!Array.isArray(sourceGroups) || !sourceGroups.every((g) => g && typeof g.name === "string" && path2.isAbsolute(g.path || "") && path2.isAbsolute(g.root || "") && Array.isArray(g.files) && g.files.every(path2.isAbsolute))) throw fail("invalid_input");
@@ -19235,6 +19235,7 @@ var require_native = __commonJS({
       process.env.NS_HMR_HOST = p.hmrHost || "127.0.0.1";
       process.env.NS_HTTPS = "false";
       process.env.NATIVESCRIPT_BUNDLER_ENV = JSON.stringify({ [p.platform]: true, hmr: development, production: p.configuration === "release" });
+      if (p.nsConfigName) process.env.NATIVESCRIPT_CONFIG_NAME = p.nsConfigName;
       if (p.configuration === "release") delete process.env.DEBUG;
       process.argv.push("--", `--env.${p.platform}`, ...development ? ["--env.hmr"] : []);
       let aliases;
@@ -19588,7 +19589,7 @@ var require_resolve = __commonJS({
       if (!value || typeof value !== "object" || Array.isArray(value)) fail("invalid_input", `${label} must be an object`);
       return value;
     }
-    async function resolve({ projectDir }) {
+    async function resolve({ projectDir, config: supplied, configSources = [] }) {
       if (!path2.isAbsolute(projectDir || "")) fail("invalid_input", "Project directory must be absolute");
       const sources = /* @__PURE__ */ new Map(), packages = /* @__PURE__ */ new Map(), edges = [], contributions = [], nativeSourceGroups = [];
       function read(file) {
@@ -19699,7 +19700,7 @@ var require_resolve = __commonJS({
           } catch (e) {
             fail(e.code === "unavailable" ? "unavailable" : "invalid_input", "SPMPackages require named local paths or HTTPS repositories with supported requirements and library products");
           }
-          const origin = configNames.map((name) => path2.join(dir, name)).find(fs2.existsSync);
+          const origin = dir === root && supplied !== void 0 ? configSources.length ? configSources[0] : fail("invalid_input", "A supplied config declaring SPMPackages requires at least one config source") : configNames.map((name) => path2.join(dir, name)).find(fs2.existsSync);
           for (const spm of declared2) {
             let manifest = origin;
             if (spm.path) {
@@ -19833,7 +19834,15 @@ var require_resolve = __commonJS({
       const root = fs2.realpathSync(projectDir);
       const app = json(path2.join(root, "package.json"));
       const declared = /* @__PURE__ */ new Map([[root, Object.keys(app.dependencies || {})]]);
-      const cfg = await config(root, true);
+      let cfg;
+      if (supplied !== void 0) {
+        cfg = object(supplied, "NativeScript config");
+        if (!Array.isArray(configSources) || !configSources.every((file) => typeof file === "string" && path2.isAbsolute(file))) fail("invalid_input", "Supplied config sources must be absolute file paths");
+        if (configNames.some((name) => fs2.existsSync(path2.join(root, name)))) fail("invalid_input", "Remove the project-root NativeScript config file; this project's configuration is supplied by the caller");
+        for (const file of configSources) read(file);
+      } else {
+        cfg = await config(root, true);
+      }
       if (typeof cfg.id !== "string" || !/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(cfg.id)) fail("invalid_input", "Config id must be a dotted application identifier");
       function serializable(value) {
         if (value === null || typeof value === "string" || typeof value === "boolean") return;

@@ -2,9 +2,11 @@ package nativescript
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/octane-xplat/nativescript-cli/internal/project"
+	"github.com/octane-xplat/nativescript-cli/internal/workflow"
 )
 
 // Restart mode re-iterates only on a debounced resolved-source change: no
@@ -208,6 +211,68 @@ func TestRestartBundleOnlyWorkflow(t *testing.T) {
 				t.Fatal("compiler called or lease retained", f.calls)
 			}
 		})
+	}
+}
+
+// A config file supplied through Options.ProjectConfig joins the resolved
+// sources: an edit triggers a restart iteration, which re-resolves through the
+// real helper and calls the provider again.
+func TestRestartDevelopmentRecallsProjectConfigProvider(t *testing.T) {
+	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
+		t.Skip("real F2 locking and helper execution unavailable")
+	}
+	root := t.TempDir()
+	dir := filepath.Join(root, "Provider App")
+	for _, d := range []string{"app", "App_Resources"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"provider-app","version":"1.0.0"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	source := filepath.Join(dir, "app.config.json")
+	if err := os.WriteFile(source, []byte(`{"id":"org.test.app"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	provider := func(ctx context.Context, projectDir string) (*ProjectConfig, error) {
+		calls.Add(1)
+		return &ProjectConfig{Value: json.RawMessage(`{"id":"org.test.app","appPath":"app","appResourcesPath":"App_Resources"}`), Sources: []string{source}}, nil
+	}
+	c, err := New(Options{ProjectConfig: provider})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Resolution stays real (provider + helper); downstream stages are fixtures.
+	f := &stages{d: project.Device{ID: "exact", Platform: "ios", Kind: "simulator", Architecture: "arm64", State: "booted"}}
+	factory := c.engine.Factory
+	c.engine = workflow.Engine{Factory: func(env map[string]string) workflow.Stages {
+		s := factory(env)
+		s.Preparer, s.Bundler, s.Compiler, s.Devices, s.Launcher = f, f, f, f, f
+		return s
+	}, Locker: trackedLocker{f}}
+	r := BuildRequest{ProjectDir: dir, OutputDir: filepath.Join(root, "native outputs"), Target: Target{Platform: IOS, Configuration: Debug, Destination: Destination{Kind: Simulator, ID: "exact", Architecture: "arm64"}}}
+	s, err := c.Run(context.Background(), RunRequest{Build: r, DeviceID: "exact", Development: &DevelopmentOptions{Mode: Restart}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	initial := calls.Load()
+	if initial < 1 {
+		t.Fatal("provider never ran for the initial resolution")
+	}
+	if err := os.WriteFile(source, []byte(`{"id":"org.test.app","edited":true}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(8 * time.Second)
+	for calls.Load() <= initial && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if calls.Load() <= initial {
+		t.Fatalf("supplied source edit did not re-resolve through the provider; calls=%d", calls.Load())
+	}
+	if err := s.Close(context.Background()); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, ErrCleanup) {
+		t.Fatal(err)
 	}
 }
 

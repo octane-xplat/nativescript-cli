@@ -66,7 +66,7 @@ Inactive `visionos`/`tvos` local declarations retain path metadata without resol
 the path or applying it to iOS. Active local package roots are watched recursively
 for membership/content changes; `.build` and `.swiftpm` remain tool caches.
 
-`ProjectConfig.TVOS` and each installed package's `TVOS` preserve the optional
+`ResolvedConfig.TVOS` and each installed package's `TVOS` preserve the optional
 boolean exception setting and validated SPM declarations independently from
 `VisionOS`. Neither declaration enables another backend, changes active iOS
 products/versions or resolves inactive package paths.

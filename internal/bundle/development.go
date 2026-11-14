@@ -148,6 +148,14 @@ func developmentRequest(r project.Resolved, target project.Target, settings Requ
 		}
 		q.Android = &config
 	}
+	if r.ConfigSupplied {
+		name, err := writeNativeConfig(root, r.Config.NativeConfig)
+		if err != nil {
+			os.RemoveAll(root)
+			return Request{}, "", err
+		}
+		q.NSConfigName = name
+	}
 	return q, root, nil
 }
 

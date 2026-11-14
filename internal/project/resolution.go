@@ -18,6 +18,14 @@ type Config struct {
 	TVOS              *TVOSConfig
 }
 
+// SuppliedConfig carries an embedding caller's NativeScript config in place of
+// a project-root nativescript.config.* file. Sources are the absolute files
+// that produced Value; they are hashed into the resolution revision and watched.
+type SuppliedConfig struct {
+	Value   json.RawMessage
+	Sources []string
+}
+
 // VisionOSConfig is declaration metadata only; no visionOS backend is provided.
 type VisionOSConfig struct {
 	DiscardUncaughtJSExceptions *bool          `json:"discardUncaughtJsExceptions,omitempty"`

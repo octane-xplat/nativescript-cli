@@ -49,6 +49,7 @@ type Request struct {
 	NativeInputs        []string                    `json:"nativeInputs,omitempty"`
 	InactiveNativeRoots []string                    `json:"inactiveNativeRoots,omitempty"`
 	NativeSources       []project.Source            `json:"nativeSources,omitempty"`
+	NSConfigName        string                      `json:"nsConfigName,omitempty"`
 	NativeSourceGroups  []project.NativeSourceGroup `json:"nativeSourceGroups,omitempty"`
 	Platform            string                      `json:"platform,omitempty"`
 	AppPath             string                      `json:"appPath,omitempty"`
@@ -153,7 +154,25 @@ func request(r project.Resolved, p project.Prepared, lease workspace.Lease) (Req
 		q.Android = &config
 		q.ApplicationID = r.ApplicationID
 	}
+	if r.ConfigSupplied {
+		name, err := writeNativeConfig(lease.Layout().GeneratedRoot, r.Config.NativeConfig)
+		if err != nil {
+			return Request{}, err
+		}
+		q.NSConfigName = name
+	}
 	return q, nil
+}
+
+// writeNativeConfig stores a caller-supplied project config inside an
+// operation-owned directory so the Vite helper can select that exact file.
+// The file is removed with its owning directory.
+func writeNativeConfig(dir string, value json.RawMessage) (string, error) {
+	name := filepath.Join(dir, "ns-config.json")
+	if err := os.WriteFile(name, value, 0600); err != nil {
+		return "", err
+	}
+	return name, nil
 }
 func (a Adapter) Bundle(ctx context.Context, r project.Resolved, p project.Prepared, lease workspace.Lease) (project.Bundle, error) {
 	q, err := request(r, p, lease)

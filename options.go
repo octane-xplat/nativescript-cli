@@ -1,6 +1,11 @@
 package nativescript
 
-import "github.com/octane-xplat/nativescript-cli/extension"
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/octane-xplat/nativescript-cli/extension"
+)
 
 // Platform selects the native toolchain.
 type Platform string
@@ -37,6 +42,13 @@ type Target struct {
 	Configuration Configuration
 }
 
+// ProjectConfig is an application NativeScript config supplied by the
+// embedding caller in place of a project-root nativescript.config.* file.
+type ProjectConfig struct {
+	Value   json.RawMessage // JSON object; same shape as a nativescript.config default export
+	Sources []string        // absolute files that produced Value (hashed + watched)
+}
+
 // Options are copied at construction. No tools are discovered until an operation.
 // Sink may be called concurrently by independent operations.
 type Options struct {
@@ -44,9 +56,13 @@ type Options struct {
 	// Requires the exact supported producer packages and resolved native dependency locks.
 	OTAStartup bool
 	// Extensions are explicit registrations; IDs must be unique across all execution forms.
-	Extensions  []extension.Extension
-	Environment map[string]string
-	Sink        EventSink
+	Extensions []extension.Extension
+	// ProjectConfig is called for every project resolution, including
+	// re-resolution inside development sessions and hook workflows. A nil
+	// result selects ordinary nativescript.config.* discovery.
+	ProjectConfig func(ctx context.Context, projectDir string) (*ProjectConfig, error)
+	Environment   map[string]string
+	Sink          EventSink
 }
 type ResolveRequest struct{ ProjectDir string }
 type PrepareRequest struct {
