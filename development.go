@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -133,6 +134,13 @@ func (c *Client) startDevelopment(ctx context.Context, request RunRequest, stage
 			return nil, workflow.ErrUnavailable
 		}
 	}
+	requireStartup := request.Build.Target.Platform == IOS && request.Development.RequireStartupReadiness
+	if requireStartup {
+		environment := make(map[string]string, len(adapter.Host.Environment)+1)
+		maps.Copy(environment, adapter.Host.Environment)
+		environment["XPLAT_NS_IOS_STARTUP_CHECK"] = "1"
+		adapter.Host.Environment = environment
+	}
 	iterationCtx, cancel := context.WithCancel(ctx)
 	server, err := adapter.StartDevelopment(iterationCtx, resolved, internalTarget(request.Build.Target), bundle.Request{Port: request.Development.Port})
 	if err != nil {
@@ -176,7 +184,13 @@ func (c *Client) startDevelopment(ctx context.Context, request RunRequest, stage
 	// once: the app's synchronous loader times out against first-transform
 	// work on a busy host. Warm-up overlaps the native build below.
 	warmDone := make(chan bundle.WarmResult, 1)
-	go func() { warmDone <- server.Warm(iterationCtx) }()
+	go func() {
+		if requireStartup {
+			warmDone <- server.PrepareStartup(iterationCtx)
+			return
+		}
+		warmDone <- server.Warm(iterationCtx)
+	}()
 	if launcher, ok := stages.Launcher.(platformDevices); ok && request.Build.Target.Platform == Android {
 		endpoint, err := url.Parse(server.Ready.Endpoint.URL)
 		if err != nil {
@@ -209,6 +223,10 @@ func (c *Client) startDevelopment(ctx context.Context, request RunRequest, stage
 		return fail(ctx.Err())
 	}
 	e := &emitter{sink: c.options.Sink, operation: "run"}
+	if requireStartup && warmed.Err != nil {
+		_ = e.emitEvent(ctx, Diagnostic, "warm", warmed.Err.Error())
+		return fail(warmed.Err)
+	}
 	if warmed.Complete {
 		_ = e.emitEvent(ctx, Diagnostic, "warm", fmt.Sprintf("development server warmed %d modules in %s (%d failed)", warmed.Modules, warmed.Elapsed.Round(time.Second), warmed.Failures))
 	} else {

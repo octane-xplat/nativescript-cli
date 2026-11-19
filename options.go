@@ -124,6 +124,9 @@ type DevelopmentOptions struct {
 	Port int
 	// Mode selects the development loop; the zero value behaves as HotReload.
 	Mode DevelopmentMode
+	// RequireStartupReadiness uses the iOS Vite server's startup handshake in
+	// place of a best-effort graph warm-up. A failed handshake prevents launch.
+	RequireStartupReadiness bool
 }
 
 // Launch is authoritative metadata for a successfully launched application.

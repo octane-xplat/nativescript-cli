@@ -2,6 +2,8 @@ package bundle
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -11,13 +13,14 @@ import (
 	"time"
 )
 
-// WarmResult reports a dev-server module-graph warm-up. Warm never fails the
-// session: fetch errors accumulate in Failures and Complete records whether the
-// crawl finished its frontier inside the limits.
+// WarmResult reports a dev-server module-graph warm-up. Warm reports fetch
+// failures separately from completion. PrepareStartup returns a required
+// readiness failure in Err.
 type WarmResult struct {
 	Modules, Failures int
 	Complete          bool
 	Elapsed           time.Duration
+	Err               error
 }
 
 type warmLimits struct {
@@ -71,6 +74,52 @@ func (d *Development) Warm(ctx context.Context) WarmResult {
 	seeds := warmBundleSeeds(d.Ready.Manifest, origin)
 	return warm(ctx, client, origin, append(seeds, origin+"/ns/entry"),
 		warmLimits{Concurrency: 8, Request: 2 * time.Minute, Total: 10 * time.Minute, MaxModules: 5000})
+}
+
+// PrepareStartup joins the project's iOS Vite startup-only walk. Its result
+// belongs to this Development server and cannot authorize another launch.
+func (d *Development) PrepareStartup(ctx context.Context) WarmResult {
+	start := time.Now()
+	result := func(modules int, err error) WarmResult {
+		return WarmResult{Modules: modules, Complete: err == nil, Elapsed: time.Since(start), Err: err}
+	}
+	base, err := url.Parse(d.Ready.Endpoint.URL)
+	if err != nil || base.Scheme != "http" || base.Hostname() != "127.0.0.1" || base.Port() == "" ||
+		base.Path != "" || base.RawQuery != "" || base.Fragment != "" || base.User != nil {
+		return result(0, fmt.Errorf("invalid iOS startup readiness endpoint"))
+	}
+	base.Path = "/__ns_dev__/startup"
+	client := &http.Client{
+		Transport:     &http.Transport{Proxy: nil},
+		Timeout:       250 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	defer client.CloseIdleConnections()
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, base.String(), nil)
+	if err != nil {
+		return result(0, err)
+	}
+	request.Header.Set("x-ns-vite-startup", "1")
+	response, err := client.Do(request)
+	if err != nil {
+		return result(0, fmt.Errorf("iOS hot-reload startup: %w", err))
+	}
+	defer response.Body.Close()
+	var body struct {
+		Modules int
+		Error   string
+	}
+	decodeErr := json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&body)
+	if response.StatusCode != http.StatusOK {
+		if decodeErr != nil || body.Error == "" {
+			body.Error = response.Status
+		}
+		return result(0, fmt.Errorf("iOS hot-reload startup: %s", body.Error))
+	}
+	if decodeErr != nil || body.Modules < 1 {
+		return result(0, fmt.Errorf("Vite returned invalid iOS startup readiness"))
+	}
+	return result(body.Modules, nil)
 }
 
 // warmBundleSeeds lists the absolute dev-server URLs the on-device bundle

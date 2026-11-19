@@ -261,3 +261,37 @@ func TestWarmEntry(t *testing.T) {
 	d := &Development{Ready: Event{Endpoint: Endpoint{URL: "http://127.0.0.1:1"}}}
 	_ = d // keeps the public shape exercised by the crawl tests above
 }
+
+func TestPrepareStartupHandshake(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		code      int
+		body      string
+		wantError string
+	}{
+		{"ready", http.StatusOK, `{"modules":12}`, ""},
+		{"missing module", http.StatusServiceUnavailable, `{"error":"/ns/m/app: HTTP 404"}`, "/ns/m/app: HTTP 404"},
+		{"catchall", http.StatusOK, "<html></html>", "invalid iOS startup readiness"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/__ns_dev__/startup" || r.Header.Get("x-ns-vite-startup") != "1" {
+					t.Errorf("unexpected startup request %s %s", r.Method, r.URL.Path)
+				}
+				w.WriteHeader(tt.code)
+				fmt.Fprint(w, tt.body)
+			}))
+			defer server.Close()
+			var development Development
+			development.Ready.Endpoint.URL = server.URL
+			result := development.PrepareStartup(context.Background())
+			if tt.wantError == "" {
+				if !result.Complete || result.Modules != 12 || result.Err != nil {
+					t.Fatalf("unexpected startup result %+v", result)
+				}
+			} else if result.Complete || result.Err == nil || !strings.Contains(result.Err.Error(), tt.wantError) {
+				t.Fatalf("unexpected startup failure %+v", result)
+			}
+		})
+	}
+}
